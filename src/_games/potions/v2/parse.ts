@@ -23,7 +23,7 @@ export interface CardProps {
 }
 
 export async function _parseSheet(csv: string) {
-  return parseSheet<CardData>(csv, (data: CardData) => {
+  const cards = await parseSheet<CardData>(csv, (data: CardData) => {
     // Translate from reg link to direct link
     if (data.art.startsWith("http")) {
       data.art = data.art
@@ -31,20 +31,17 @@ export async function _parseSheet(csv: string) {
         .replace("/view?usp=drive_link", "")
     }
     return data
-  }).then(cardData => { // Traverse the cards again because fast-csv.transform only takes one operand
-    return cardData.reduce<[Record<string, string[]>, CardData[]]>(
-      ([remainingCodes, result], card) => {
-        const codesForCard = card.starterDeck?.split(",")
-        // set the codes for a new id
-        const currCodes =
-          (remainingCodes[card.name] === undefined && codesForCard !== undefined) ?
-            { ...remainingCodes, [card.name]: codesForCard } :
-            remainingCodes
+  })
 
-        // look up the next code for the current card, 
-        // then put the card with that code into the result
-        const code = currCodes[card.name]?.shift()
-        return [currCodes, result.concat([{ ...card, starterDeck: code }])]
-      }, [{}, []])[1]
+  // Copies share a row after parseSheet expands num. Consume the first list
+  // for each name in order, keeping exhausted iterators so later rows don't restart it.
+  const remainingCodes = new Map<string, IterableIterator<string>>()
+  return cards.map((card): CardData => {
+    let codes = remainingCodes.get(card.name)
+    if (!codes && card.starterDeck !== undefined) {
+      codes = card.starterDeck.split(",").values()
+      remainingCodes.set(card.name, codes)
+    }
+    return { ...card, starterDeck: codes?.next().value }
   })
 }
